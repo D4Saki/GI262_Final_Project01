@@ -184,7 +184,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PatrolEnemy
   moveSpeed: 3
   maxHealth: 50
-  attackDamage: 5
+  attackDamage: 20
   patrolDistance: 5
   groundDetect: {fileID: 2706919631647645765}
   wallDetect: {fileID: 8971305340202847473}

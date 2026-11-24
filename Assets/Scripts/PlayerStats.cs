@@ -21,6 +21,31 @@ public class PlayerStats : MonoBehaviour
     public float staminaRegenDelay = 1.5f; // ต้องหยุดใช้กี่วินาทีถึงจะเริ่มรีเจน
     private float lastStaminaUseTime;
 
+    private Vector3 respawnPosition;
+
+    private void Start()
+    {
+        // จำจุดเกิดเริ่มต้นไว้เป็น Checkpoint แรก
+        respawnPosition = transform.position;
+    }
+
+    public void SetCheckpoint(Vector3 newPos)
+    {
+        respawnPosition = newPos;
+    }
+
+    public void Respawn()
+    {
+        currentHealth = GetMaxHealth();
+        currentStamina = GetMaxStamina();
+        transform.position = respawnPosition;
+
+        Rigidbody2D rb = GetComponent<Rigidbody2D>();
+        if (rb != null) rb.linearVelocity = Vector2.zero;
+
+        Debug.Log("Player เกิดใหม่ที่จุด Checkpoint!");
+    }
+
     private void Awake()
     {
         // สร้าง Dictionary และยัดค่าเริ่มต้นเข้าไป
@@ -82,8 +107,7 @@ public class PlayerStats : MonoBehaviour
 
         if (currentHealth <= 0)
         {
-            Debug.Log("Player ตายแล้ว!");
-            // TODO: เรียกหน้าจอ Game Over หรือจุด Checkpoint
+            Respawn();
         }
     }
 }

@@ -214,7 +214,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FlyingEnemy
   moveSpeed: 3
   maxHealth: 50
-  attackDamage: 5
+  attackDamage: 15
   patrolDistance: 5
   groundDetect: {fileID: 0}
   wallDetect: {fileID: 2660015124838094405}

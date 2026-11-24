@@ -1,18 +1,44 @@
 using System.Collections.Generic;
 using UnityEngine;
 
+[System.Serializable]
+public class WeightedChunk
+{
+    public ChunkManager chunkPrefab;
+    [Tooltip("น้ำหนักโอกาสออกตั้งต้น (เลขยิ่งเยอะ ยิ่งออกบ่อย)")]
+    [Range(1f, 100f)] public float baseWeight = 50f;
+
+    [HideInInspector] public float currentWeight;
+    [HideInInspector] public int spawnCount;
+
+    public void ResetStats()
+    {
+        currentWeight = baseWeight;
+        spawnCount = 0;
+    }
+}
+
 public class MapGenerator : MonoBehaviour
 {
-    [Header("Map Settings")]
-    public GameObject[] chunkPrefabs;
-    public int numberOfChunks = 5;
+    [Header("Stage Structure (โครงสร้างด่าน)")]
+    public ChunkManager startChunk;          // จุดเริ่มต้น (Safe Zone)
+    public int chunksBeforeCheckpoint = 3;   // จำนวน Chunk สุ่มก่อนถึงจุดเซฟ
+    public ChunkManager checkpointChunk;     // จุดเซฟกลางด่าน (เสาธง)
+    public int chunksAfterCheckpoint = 3;    // จำนวน Chunk สุ่มหลังผ่านจุดเซฟ
+    public ChunkManager endgameChunk;        // จุดจบด่าน (ปราสาท)
+
+    [Header("Random Pool & Rate Decay")]
+    public List<WeightedChunk> normalChunkPool = new List<WeightedChunk>();
+    [Tooltip("ตัวคูณลดเรทเมื่อ Chunk นั้นออกไปแล้ว (0.5 = โอกาสออกลดลงครึ่งหนึ่งทุกครั้งที่ออก)")]
+    [Range(0.1f, 0.9f)] public float weightDecayFactor = 0.5f;
+
+    [Header("Spawn Position")]
     public Transform startPosition;
 
     [Header("Enemy Pool Settings")]
-    public GameObject[] groundEnemies; // ใส่ Prefab ศัตรูเดินดินทั้งหมดที่นี่
-    public GameObject[] flyingEnemies; // ใส่ Prefab ศัตรูบินทั้งหมดที่นี่
+    public GameObject[] groundEnemies;
+    public GameObject[] flyingEnemies;
 
-    // เก็บรายการจุดเกิดทั้งหมดที่ถูกสร้างขึ้นในด่าน (Data Structure: List)
     private List<EnemySpawnPoint> allSpawnPoints = new List<EnemySpawnPoint>();
 
     private void Start()
@@ -22,51 +48,116 @@ public class MapGenerator : MonoBehaviour
 
     private void Update()
     {
-        // จัดการระบบ Respawn ของทุกจุดเกิดจากศูนย์กลางที่เดียว
         HandleEnemyRespawns();
     }
 
     public void GenerateMap()
     {
-        allSpawnPoints.Clear(); // เคลียร์ลิสต์เก่าเผื่อกรณีรีเซ็ตด่านใหม่
-        Vector3 nextSpawnPosition = startPosition.position;
-
-        for (int i = 0; i < numberOfChunks; i++)
+        allSpawnPoints.Clear();
+        
+        // รีเซ็ตเรทการสุ่มและจำนวนครั้งที่ออกของทุก Chunk ก่อนสร้างด่าน
+        foreach (var entry in normalChunkPool)
         {
-            int randomIndex = Random.Range(0, chunkPrefabs.Length);
-            GameObject chunkToSpawn = chunkPrefabs[randomIndex];
+            entry.ResetStats();
+        }
 
-            GameObject newChunk = Instantiate(chunkToSpawn, nextSpawnPosition, Quaternion.identity);
+        Vector3 nextSpawnPos = startPosition.position;
 
-            // ค้นหาจุดเกิดทั้งหมดที่ซ่อนอยู่ใน Chunk นี้ แล้วเก็บเข้า List
-            EnemySpawnPoint[] chunkNodes = newChunk.GetComponentsInChildren<EnemySpawnPoint>();
-            allSpawnPoints.AddRange(chunkNodes);
+        // 1. วาง Start Chunk (ถ้าใส่ไว้)
+        if (startChunk != null)
+        {
+            nextSpawnPos = PlaceChunk(startChunk, nextSpawnPos);
+        }
 
-            Transform endPoint = newChunk.transform.Find("EndPoint");
-            if (endPoint != null)
+        // 2. สุ่มวาง Chunk ช่วงแรก
+        for (int i = 0; i < chunksBeforeCheckpoint; i++)
+        {
+            ChunkManager chosen = GetWeightedRandomChunk();
+            if (chosen != null) nextSpawnPos = PlaceChunk(chosen, nextSpawnPos);
+        }
+
+        // 3. วาง Checkpoint Chunk (ถ้าใส่ไว้)
+        if (checkpointChunk != null)
+        {
+            nextSpawnPos = PlaceChunk(checkpointChunk, nextSpawnPos);
+        }
+
+        // 4. สุ่มวาง Chunk ช่วงหลัง
+        for (int i = 0; i < chunksAfterCheckpoint; i++)
+        {
+            ChunkManager chosen = GetWeightedRandomChunk();
+            if (chosen != null) nextSpawnPos = PlaceChunk(chosen, nextSpawnPos);
+        }
+
+        // 5. วาง Endgame Chunk ปิดท้ายด่าน (ถ้าใส่ไว้)
+        if (endgameChunk != null)
+        {
+            PlaceChunk(endgameChunk, nextSpawnPos);
+        }
+    }
+
+    private Vector3 PlaceChunk(ChunkManager prefab, Vector3 spawnPos)
+    {
+        ChunkManager newChunk = Instantiate(prefab, spawnPos, Quaternion.identity, transform);
+        newChunk.InitializeChunk();
+
+        // ดึงจุดเกิดศัตรูจาก ChunkManager มาเก็บไว้ในศูนย์กลาง
+        if (newChunk.enemySpawnPoints != null && newChunk.enemySpawnPoints.Count > 0)
+        {
+            allSpawnPoints.AddRange(newChunk.enemySpawnPoints);
+        }
+
+        if (newChunk.endPoint != null)
+        {
+            return newChunk.endPoint.position;
+        }
+        else
+        {
+            Debug.LogError($"Chunk {newChunk.name} ไม่มี EndPoint! ด่านถัดไปจะต่อไม่ติด");
+            return spawnPos;
+        }
+    }
+
+    // อัลกอริทึมสุ่มแบบถ่วงน้ำหนักและปรับลดเรทอัตโนมัติ (Dynamic Weighted Random)
+    private ChunkManager GetWeightedRandomChunk()
+    {
+        float totalWeight = 0f;
+        foreach (var entry in normalChunkPool)
+        {
+            if (entry.chunkPrefab != null) totalWeight += entry.currentWeight;
+        }
+
+        if (totalWeight <= 0f) return null;
+
+        float randomRoll = Random.Range(0f, totalWeight);
+        float cumulativeWeight = 0f;
+
+        foreach (var entry in normalChunkPool)
+        {
+            if (entry.chunkPrefab == null) continue;
+
+            cumulativeWeight += entry.currentWeight;
+            if (randomRoll <= cumulativeWeight)
             {
-                nextSpawnPosition = endPoint.position;
-            }
-            else
-            {
-                Debug.LogError($"Chunk ชื่อ {newChunk.name} ไม่มี GameObject ชื่อ 'EndPoint' นะ! ด่านจะทับกัน");
-                break;
+                // อัปเดตสถิติและลดน้ำหนักของ Chunk นี้ลง เพื่อเปิดโอกาสให้ Chunk อื่นออกบ้าง
+                entry.spawnCount++;
+                entry.currentWeight = Mathf.Max(1f, entry.baseWeight * Mathf.Pow(weightDecayFactor, entry.spawnCount));
+                return entry.chunkPrefab;
             }
         }
+
+        return normalChunkPool[0].chunkPrefab;
     }
 
     private void HandleEnemyRespawns()
     {
-        // วนลูปเช็คทุกจุดเกิดในด่าน
         foreach (EnemySpawnPoint node in allSpawnPoints)
         {
             if (node == null || node.currentSpawnCount >= node.maxSpawns) continue;
 
-            // ถ้าศัตรูของจุดนี้ตายไปแล้ว (หรือยังไม่เคยเกิด)
             if (node.activeEnemy == null)
             {
                 node.respawnTimer += Time.deltaTime;
-
                 if (node.respawnTimer >= node.respawnDelay)
                 {
                     SpawnEnemiesAtNode(node);
@@ -76,24 +167,15 @@ public class MapGenerator : MonoBehaviour
         }
     }
 
-    // ฟังก์ชันเสกศัตรูตามประเภทของ Node (ตรงตามเมธอด SpawnEnemies() ใน Diagram)
     public void SpawnEnemiesAtNode(EnemySpawnPoint node)
     {
         GameObject[] targetPool = (node.nodeType == SpawnNodeType.Ground) ? groundEnemies : flyingEnemies;
-
         if (targetPool.Length == 0) return;
 
         int randomIndex = Random.Range(0, targetPool.Length);
-        GameObject selectedEnemy = targetPool[randomIndex];
+        GameObject spawned = Instantiate(targetPool[randomIndex], node.transform.position, Quaternion.identity);
 
-        // เสกศัตรูออกมา
-        GameObject spawned = Instantiate(selectedEnemy, node.transform.position, Quaternion.identity);
-        
-        // อัปเดตสถานะกลับไปที่ Node
         node.activeEnemy = spawned;
         node.currentSpawnCount++;
-
-        // 💡 จุดต่อยอดในอนาคต: ถ้าจะทำ Level Scaling สามารถดึงสคริปต์ Enemy มาอัปเลเวลตรงนี้ได้เลย!
-        // Enemy enemyScript = spawned.GetComponent<Enemy>();
     }
 }
