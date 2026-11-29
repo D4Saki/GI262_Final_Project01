@@ -216,6 +216,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::EndGameGoal
   uiPanelName: EndGameUI
   stageClearUI: {fileID: 0}
+  isLocked: 1
+  lockID: 100
 --- !u!1 &5483438088819051770
 GameObject:
   m_ObjectHideFlags: 0

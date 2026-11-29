@@ -637,7 +637,11 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CheckpointFlag
   flagSprite: {fileID: 0}
+  lockedColor: {r: 1, g: 0, b: 0, a: 1}
+  unlockedIdleColor: {r: 1, g: 1, b: 1, a: 1}
   activatedColor: {r: 0, g: 1, b: 0, a: 1}
+  isLocked: 0
+  lockID: 0
 --- !u!1 &7682256424264264100
 GameObject:
   m_ObjectHideFlags: 0
